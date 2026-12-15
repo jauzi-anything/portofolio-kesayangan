@@ -39,6 +39,15 @@ jobs:
       - name: Production build
         run: npx next build
 
+      - name: Check deploy variables
+        env:
+          ENABLE_AUTO_DEPLOY_VAL: ${{ vars.ENABLE_AUTO_DEPLOY }}
+          VPS_APP_DIR_VAL: ${{ vars.VPS_APP_DIR }}
+        run: |
+          printf 'event_name=%q\n' "${{ github.event_name }}"
+          printf 'ENABLE_AUTO_DEPLOY=%q\n' "${ENABLE_AUTO_DEPLOY_VAL}"
+          printf 'VPS_APP_DIR=%q\n' "${VPS_APP_DIR_VAL}"
+
   build-and-verify:
     name: Docker Build, Smoke Test & Publish GHCR
     needs: ci
@@ -155,7 +164,7 @@ jobs:
   deploy:
     name: Deploy to VPS (Tailscale SSH)
     needs: build-and-verify
-    if: github.event_name != 'pull_request' && vars.ENABLE_AUTO_DEPLOY == 'true'
+    if: ${{ success() && github.event_name != 'pull_request' && vars.ENABLE_AUTO_DEPLOY == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
