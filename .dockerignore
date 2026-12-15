@@ -26,6 +26,7 @@ Dockerfile
 docker-compose*.yml
 README.md
 DEPLOYMENT.md
+PROJECT_GUIDE.md
 AGENTS.md
 
 # Local / unoptimized assets & editors

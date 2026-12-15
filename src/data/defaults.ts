@@ -129,6 +129,131 @@ const experiences: Experience[] = [
 
 const projects: Project[] = [
   {
+    id: "easy-canbus-analytics",
+    slug: "easy-canbus-analytics",
+    title: "Easy CANBUS Analytics",
+    tagline: "Browser-based EV CAN bus telemetry & efficiency analyzer",
+    year: "2026",
+    category: "data",
+    role: "Solo Developer",
+    status: "live",
+    duration: "Dec 2026",
+    description:
+      "A local-first, offline-capable PWA that turns Vector ASC CAN bus logs and DBC files into EV efficiency analytics, energy flow breakdowns, BI-style briefings, and Excel, PNG, or CSV exports — processed 100% in the browser without uploading vehicle data.",
+    overview:
+      "Easy CANBUS Analytics is a web port of an internal desktop analysis tool for electric vehicle (EV) engineering teams. It lets engineers process Vector ASC CAN bus log recordings together with DBC definition files directly in the browser, extracting efficiency metrics (km/kWh), energy distribution, and data quality insights without installing software or uploading confidential vehicle logs to the cloud.\n\nThe entire pipeline — folder/ZIP intake, multi-encoding DBC parsing (UTF-8, GBK/GB18030, Windows-1252), 11-bit/29-bit CAN frame and multiplexed signal decoding, time-series resampling, V×I and SOC efficiency calculations, and Excel/PNG/CSV report generation — runs inside dedicated Web Workers. Analysis results, vehicle profiles, signal templates, and briefing layouts are persisted locally in IndexedDB so saved reports reopen offline.\n\nBuilt as a solo project, the live demo ships with a built-in synthetic 2-day EV route dataset so visitors can explore every analytics tab, chart, and export workflow immediately without needing real CAN logs.",
+    problem:
+      "EV CAN bus log analysis previously depended on desktop scripts and local tooling that required per-laptop environment setup. Beyond slowing collaboration across devices, engineers often had to export raw data and rework it manually in Excel just to compare daily efficiency, separate traction vs. auxiliary energy usage, or inspect signal anomalies.\n\nOperational CAN logs are also confidential and large (thousands of files spanning multiple days). Uploading raw telemetry to a backend server is undesirable for both data security and infrastructure cost, while processing datasets of that size in a browser requires strict memory management so tabs do not crash.",
+    solution:
+      "I designed a 100% client-side, event-driven architecture separating the React UI from two specialized Web Workers: an Engine Worker (parsing, decoding, aggregation, efficiency math, memory estimation) and an Export Worker (XLSX, CSV, PNG, and ZIP generation). Workers communicate over a command/event bus without polling, while compressed binary grids and metadata live in IndexedDB alongside a pre-flight feasibility check that estimates RAM and runtime before a run starts.\n\nTo deliver complete insights without leaving the app, the workspace provides interactive analytics tabs (Overview, Efficiency, Energy Flow, synchronized Signals with raw-frame zoom, and Data Quality) plus a BI-style Briefing Dashboard Builder with 6 widget types, reusable templates, fullscreen presentation mode, and PDF printing.\n\nFor production, the app is packaged in a multi-stage Docker image (Node 24 builder to unprivileged Nginx on port 3000) with strict COOP, COEP, and CSP headers behind Traefik and Cloudflare. GitHub Actions CI/CD runs typecheck, lint, 41 unit tests, image build, header/SPA/PWA smoke tests, and a 13-step Playwright E2E suite against the production container before pushing to GHCR and deploying to the VPS over Tailscale SSH.",
+    learnings:
+      "Moving heavy data-processing workloads into the browser showed that memory architecture and user transparency matter more than raw parsing speed: pre-flight memory budgeting, compact binary grid storage in IndexedDB, and safe cross-tab database schema migrations are what keep the app stable in real use. Running Playwright E2E tests directly against the production Nginx container in CI also proved its worth by catching a strict CSP mismatch (inlined font data: URIs) before it ever reached production.",
+    points: [
+      "Designed a client-only architecture using dedicated Web Workers, a command/event bus, IndexedDB persistence, and offline PWA support.",
+      "Built a multi-encoding DBC parser (UTF-8, GBK/GB18030, Windows-1252) supporting 29-bit CAN IDs, multiplexed signals, and automatic EV efficiency signal detection.",
+      "Created a pre-flight feasibility estimator that projects RAM and runtime and suggests resolution or day-range adjustments before processing starts.",
+      "Built interactive EV analytics views: daily efficiency (V×I & SOC), energy flow diagrams (Sankey & auxiliary donut), synchronized uPlot signal charts with raw-frame zoom, and data quality scoring.",
+      "Developed a BI-style Briefing Dashboard Builder with 6 widget types (KPI, timeseries, scatter, histogram, summary, note), reusable templates, pin-from-signals, fullscreen Present mode, and JSON layout export/import.",
+      "Implemented an offline Export Worker generating Excel workbooks (.xlsx), PNG charts, time-series CSV, and raw CSV as ZIP bundles or direct local folder output.",
+      "Added workspace productivity features: built-in 2-day synthetic EV sample report, side-by-side analysis comparison, Command Palette (Ctrl/Cmd+K), dark mode, and mobile-responsive layout.",
+      "Shipped an unprivileged Nginx Docker image (strict CSP/COOP/COEP) with GitHub Actions CI/CD covering 41 unit tests, container smoke tests, 13-step Playwright E2E, GHCR publishing, and Tailscale SSH auto-deploy.",
+    ],
+    stack: [
+      "React 19",
+      "TypeScript",
+      "Tailwind CSS",
+      "Vite 8",
+      "IndexedDB",
+      "Web Workers",
+      "uPlot",
+      "PWA",
+      "Docker",
+      "Nginx",
+      "Traefik",
+      "Cloudflare",
+      "GitHub Actions",
+      "Playwright",
+      "Vitest",
+      "Git",
+    ],
+    features: [
+      {
+        title: "Zero-Upload Local Processing",
+        description: "All DBC parsing, Vector ASC decoding, and analytics run in local browser Web Workers; vehicle logs never leave the device.",
+      },
+      {
+        title: "Pre-Flight Memory Feasibility Check",
+        description: "Estimates RAM usage and runtime before processing starts, with one-click adjustments when a dataset nears browser memory limits.",
+      },
+      {
+        title: "EV Efficiency & Energy Breakdown",
+        description: "Computes daily km/kWh via V×I and SOC methods, maps traction vs. auxiliary energy flow, and summarizes vehicle operating hours.",
+      },
+      {
+        title: "Synchronized Signal Explorer",
+        description: "High-speed uPlot time-series charts with cross-signal zoom sync, 1/2-column layouts, category filters, and raw-frame inspection.",
+      },
+      {
+        title: "BI-Style Briefing Dashboard Builder",
+        description: "Builds presentation-ready briefings from built-in or custom templates (KPI, timeseries, scatter, histogram, summary, note) with fullscreen mode and PDF print.",
+      },
+      {
+        title: "Multi-Format Offline Export",
+        description: "Generates Excel (.xlsx) workbooks, PNG charts, time-series CSV, and raw CSV directly in the browser as ZIP archives or to a local folder.",
+      },
+      {
+        title: "Built-in Sample Report & Comparison",
+        description: "Includes a 2-day synthetic EV route dataset for instant exploration, plus side-by-side metric comparison between two saved analyses.",
+      },
+      {
+        title: "Workspace UX, Dark Mode & Offline PWA",
+        description: "Features a Command Palette (Ctrl/Cmd+K), vehicle profile and signal template management, light/dark themes, responsive layout, and full offline access.",
+      },
+    ],
+    metrics: [
+      { value: "100% Local", label: "in-browser processing, zero log uploads" },
+      { value: "Offline PWA", label: "works offline after the first visit" },
+      { value: "41+ Tests", label: "unit, 13-step E2E & Docker smoke tests in CI" },
+      { value: "4 Formats", label: "Excel (.xlsx), PNG charts, time-series & raw CSV" },
+    ],
+    gallery: [
+      {
+        url: "/images/projects/easy-canbus-analytics/01-cover-overview.webp",
+        caption: "EV analysis overview: distance and km/kWh KPIs, daily efficiency trends, and automatic insights computed in the browser",
+      },
+      {
+        url: "/images/projects/easy-canbus-analytics/02-landing-and-intake.webp",
+        caption: "Tool-first workspace and local DBC + Vector ASC file intake with automatic EV efficiency signal detection",
+      },
+      {
+        url: "/images/projects/easy-canbus-analytics/03-signal-picker-feasibility.webp",
+        caption: "Signal picker with categories, sparkline previews, and pre-flight memory and runtime feasibility checks",
+      },
+      {
+        url: "/images/projects/easy-canbus-analytics/04-energy-flow-and-efficiency.webp",
+        caption: "Daily energy breakdown (traction, auxiliaries, regen) and auxiliary load donut (air compressor, steering pump, HVAC)",
+      },
+      {
+        url: "/images/projects/easy-canbus-analytics/05-signals-explorer.webp",
+        caption: "Synchronized uPlot time-series explorer with 2-column layout, average lines, interactive zoom, and pin-to-Briefing",
+      },
+      {
+        url: "/images/projects/easy-canbus-analytics/06-briefing-builder-dark.webp",
+        caption: "Briefing Dashboard Builder in dark mode: KPI widgets, Motor Torque vs RPM scatter plot, and speed distribution histogram",
+      },
+      {
+        url: "/images/projects/easy-canbus-analytics/07-export-and-quality.webp",
+        caption: "Data quality score, multi-format export dialog (Excel, PNG, CSV/ZIP), and local IndexedDB storage management",
+      },
+    ],
+    coverImage: "/images/projects/easy-canbus-analytics/01-cover-overview.webp",
+    preview: "dashboard",
+    liveUrl: "https://canbus.jauzi.my.id",
+    repoUrl: "https://github.com/jauzi-anything/easy-canbus-analytics",
+    featured: true,
+    published: true,
+  },
+  {
     id: "maven-roasters-bi",
     slug: "maven-roasters-bi",
     title: "Maven Roasters Sales Analysis",

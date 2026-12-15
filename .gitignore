@@ -50,6 +50,9 @@ next-env.d.ts
 # Local tool settings
 .claude/settings.local.json
 
+# Personal content drafting guide (local only)
+/PROJECT_GUIDE.md
+
 # Editors and OS files
 .vscode/*
 !.vscode/extensions.json
