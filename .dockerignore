@@ -1,0 +1,38 @@
+# Dependencies & build outputs
+node_modules
+.next
+out
+build
+coverage
+src/generated
+*.tsbuildinfo
+next-env.d.ts
+
+# Git & CI
+.git
+.gitignore
+.gitattributes
+.github
+
+# Environment & secrets (never bake into image)
+.env
+.env.*
+!.env.example
+*.pem
+
+# Docker & docs
+Dockerfile
+.dockerignore
+docker-compose*.yml
+README.md
+DEPLOYMENT.md
+AGENTS.md
+
+# Local / unoptimized assets & editors
+image-originals
+.claude
+.vscode
+.idea
+*.log
+.DS_Store
+Thumbs.db

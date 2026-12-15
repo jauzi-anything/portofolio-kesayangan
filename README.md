@@ -99,3 +99,9 @@ npm run build
 ```bash
 npm run lint
 ```
+
+## Docker & Deployment (GHCR + Tailscale SSH + VPS + Traefik)
+
+Project ini sudah disiapkan mengikuti standar deployment VPS (`portofolio.jauzi.my.id`, network `proxy_net`, Traefik v3 + Cloudflare certresolver, GitHub Actions + GHCR + Tailscale SSH, dan migrasi Prisma otomatis saat container start).
+
+Lihat panduan lengkap konfigurasi GitHub Secrets/Variables, VPS, dan rollback di [DEPLOYMENT.md](DEPLOYMENT.md).

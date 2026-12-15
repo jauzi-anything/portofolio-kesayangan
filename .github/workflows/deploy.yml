@@ -1,0 +1,257 @@
+name: CI/CD — GHCR & VPS Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: CI (Typecheck, Lint, Build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Production build
+        run: npx next build
+
+  build-and-verify:
+    name: Docker Build, Smoke Test & Publish GHCR
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_name: ${{ steps.meta.outputs.image_name }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare image metadata
+        id: meta
+        run: |
+          IMAGE_NAME="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE_TAG="sha-${GITHUB_SHA::7}"
+          BUILD_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          echo "image_name=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build linux/amd64 production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: |
+            ${{ steps.meta.outputs.image_name }}:${{ steps.meta.outputs.image_tag }}
+            ${{ steps.meta.outputs.image_name }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.build_date }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run Docker smoke tests
+        env:
+          IMAGE_REF: ${{ steps.meta.outputs.image_name }}:${{ steps.meta.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          cleanup() {
+            docker rm -f smoke-test >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          echo "Starting temporary production container (${IMAGE_REF})..."
+          docker run -d \
+            --name smoke-test \
+            -p 127.0.0.1:3000:3000 \
+            "$IMAGE_REF"
+
+          echo "Waiting for /api/health..."
+          READY=false
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3000/api/health | grep -q '"status":"ok"'; then
+              READY=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$READY" != "true" ]; then
+            echo "ERROR: Container did not pass /api/health smoke test." >&2
+            docker logs smoke-test
+            exit 1
+          fi
+
+          echo "Verifying core routes..."
+          HOME_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)"
+          PROJECTS_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/projects)"
+          ADMIN_API_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/admin/upload)"
+
+          echo "  GET /                -> ${HOME_STATUS}"
+          echo "  GET /projects        -> ${PROJECTS_STATUS}"
+          echo "  GET /api/admin/upload -> ${ADMIN_API_STATUS} (expected 404 when ADMIN_ENABLED is unset)"
+
+          if [ "$HOME_STATUS" != "200" ] || [ "$PROJECTS_STATUS" != "200" ] || [ "$ADMIN_API_STATUS" != "404" ]; then
+            echo "ERROR: Smoke test route verification failed." >&2
+            docker logs smoke-test
+            exit 1
+          fi
+
+          echo "Docker smoke tests passed."
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push verified image tags to GHCR
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE_NAME: ${{ steps.meta.outputs.image_name }}
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          docker push "${IMAGE_NAME}:${IMAGE_TAG}"
+          docker push "${IMAGE_NAME}:latest"
+
+  deploy:
+    name: Deploy to VPS (Tailscale SSH)
+    needs: build-and-verify
+    if: github.event_name != 'pull_request' && vars.ENABLE_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Deploy via Tailscale SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_APP_DIR: ${{ vars.VPS_APP_DIR }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_TAG: ${{ needs.build-and-verify.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${VPS_HOST}" ] || [ -z "${VPS_USER}" ] || [ -z "${VPS_APP_DIR}" ]; then
+            echo "ERROR: Required secrets/variables missing (VPS_HOST, VPS_USER, VPS_APP_DIR)." >&2
+            exit 1
+          fi
+
+          case "${VPS_APP_DIR}" in
+            /*) ;;
+            *)
+              echo "ERROR: VPS_APP_DIR must be an absolute path (e.g. /opt/portofolio)." >&2
+              exit 1
+              ;;
+          esac
+
+          TARGET="${VPS_USER}@${VPS_HOST}"
+
+          echo "Checking Tailscale connectivity to ${VPS_HOST}..."
+          tailscale ping --c 1 --timeout 10s "${VPS_HOST}" || true
+
+          echo "Ensuring deployment directory ${VPS_APP_DIR} exists on VPS..."
+          tailscale ssh "${TARGET}" "mkdir -p '${VPS_APP_DIR}'"
+
+          echo "Transferring docker-compose.yml to ${VPS_APP_DIR}..."
+          tailscale ssh "${TARGET}" \
+            "cat > '${VPS_APP_DIR}/docker-compose.yml.tmp' && mv '${VPS_APP_DIR}/docker-compose.yml.tmp' '${VPS_APP_DIR}/docker-compose.yml'" \
+            < docker-compose.yml
+
+          echo "Authenticating VPS with GHCR..."
+          printf '%s' "${GHCR_TOKEN}" | tailscale ssh "${TARGET}" \
+            "docker login ghcr.io -u '${GHCR_USERNAME}' --password-stdin"
+
+          echo "Pulling image tag ${IMAGE_TAG} and updating container..."
+          tailscale ssh "${TARGET}" \
+            "APP_DIR='${VPS_APP_DIR}' IMAGE_TAG='${IMAGE_TAG}' bash -s" <<'EOF'
+          set -euo pipefail
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          cd "$APP_DIR"
+          export IMAGE_TAG
+
+          docker compose pull
+          docker compose up -d
+
+          CONTAINER_NAME="portofolio-web"
+          STATUS="starting"
+          for i in $(seq 1 30); do
+            STATUS="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CONTAINER_NAME" 2>/dev/null || echo 'missing')"
+            echo "Health check (${i}/30): ${STATUS}"
+            if [ "$STATUS" = "healthy" ]; then
+              break
+            fi
+            if [ "$STATUS" = "unhealthy" ] || [ "$STATUS" = "exited" ] || [ "$STATUS" = "dead" ] || [ "$STATUS" = "missing" ]; then
+              echo "ERROR: Container failed health verification (status: ${STATUS})." >&2
+              docker logs --tail 100 "$CONTAINER_NAME" || true
+              exit 1
+            fi
+            sleep 3
+          done
+
+          if [ "$STATUS" != "healthy" ]; then
+            echo "ERROR: Timed out waiting for ${CONTAINER_NAME} to become healthy (last status: ${STATUS})." >&2
+            docker logs --tail 100 "$CONTAINER_NAME" || true
+            exit 1
+          fi
+
+          echo "Deployment verification:"
+          docker ps --filter "name=^/${CONTAINER_NAME}$"
+          echo "Deployed image: $(docker inspect -f '{{.Config.Image}}' "$CONTAINER_NAME")"
+          echo "Image ID:       $(docker inspect -f '{{.Image}}' "$CONTAINER_NAME")"
+
+          echo "Cleaning up dangling Docker images..."
+          docker image prune -f
+
+          echo "Deployment completed successfully."
+          EOF

@@ -1,0 +1,48 @@
+# Production deployment configuration for VPS (Traefik v3 + proxy_net + Cloudflare)
+services:
+  app:
+    image: ghcr.io/jauzi-anything/portofolio-kesayangan:${IMAGE_TAG:-latest}
+    container_name: portofolio-web
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+    networks:
+      - proxy_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy_net"
+      - "traefik.http.routers.portofolio.rule=Host(`portofolio.jauzi.my.id`)"
+      - "traefik.http.routers.portofolio.entrypoints=websecure"
+      - "traefik.http.routers.portofolio.tls=true"
+      - "traefik.http.routers.portofolio.tls.certresolver=cloudflare"
+      - "traefik.http.services.portofolio.loadbalancer.server.port=3000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy_net:
+    external: true
